@@ -9,27 +9,23 @@ import { MIN_VIEWPORT_WIDTH } from '../backgroundModelConfig';
 import { getTheme, subscribeTheme } from '../themeState';
 import './BackgroundModel.css';
 
-// Simple screen-space spot per route (x/y as fractions of the viewport,
-// 0-1) — purely decorative background placement, not fitted around any
-// page's text. Converted to world space via unproject() each frame so it
-// still tracks the same relative spot when the window resizes (a raw
-// world-space position would drift on resize, since it projects
-// differently once the camera's aspect ratio changes).
-const ROUTE_TARGETS = {
-  '/': { x: 0.65, y: 0.65, depth: 0, scale: 0.9 },
-  '/approach': { x: 0.35, y: 0.65, depth: 0, scale: 0.7 },
-  '/team': { x: 0.75, y: 0.70, depth: 0, scale: 0.5 },
-  '/demo': { x: 0.25, y: 0.75, depth: 0, scale: 0.3 },
-  // spin: false — on Contact the model settles to face the camera head-on
-  // instead of continuing its idle spin (see the animate loop below).
-  // y is pushed below the visible frame (>1) and scale is large, so only
-  // the top portion (head/shoulders, which sits above the model's own
-  // center pivot) remains in view — the rest extends off-screen at the
-  // bottom, cropped by the camera frustum like a portrait close-up.
-  '/contact': { x: 0.50, y: 0.70, depth: 0, scale: 0.9, spin: false },
-};
+// The model only appears on Contact. Screen-space spot (x/y as fractions
+// of the viewport, 0-1), converted to world space via unproject() each
+// frame so it still tracks the same relative spot when the window
+// resizes. y and scale are set so only the head/shoulders remain in view,
+// the rest extending off-screen at the bottom like a portrait close-up.
+const CONTACT_TARGET = { x: 0.50, y: 0.70, depth: 0, scale: 0.9 };
+const VISIBLE_ROUTES = new Set(['/contact']);
 
-const DEFAULT_TARGET = ROUTE_TARGETS['/'];
+// Maximum tilt (radians) toward the cursor on Contact: yaw follows the
+// cursor's horizontal position, pitch its vertical one.
+const MAX_TILT_Y = 0.35;
+const MAX_TILT_X = 0.18;
+
+// Matches the canvas opacity transition in BackgroundModel.css — once a
+// hide has had this long to fade out, rendering stops until it's shown
+// again.
+const FADE_MS = 600;
 
 // Per-theme lighting: the key light takes the theme's accent red, and
 // exposure is raised on the light theme so the model doesn't read muddy
@@ -39,8 +35,8 @@ const THEME_LIGHTING = {
   dark: { key: 0xda5e57, exposure: 0.5 },
 };
 
-function getTarget(pathname) {
-  return ROUTE_TARGETS[pathname] || DEFAULT_TARGET;
+function isVisibleRoute(pathname) {
+  return VISIBLE_ROUTES.has(pathname);
 }
 
 function targetToWorld(camera, target) {
@@ -60,11 +56,15 @@ function BackgroundModel() {
   // too) — including the Home splash, which stays in front of it the
   // whole time it's covering the hero, so the model simply isn't visible
   // until the splash has faded away.
-  const targetRef = useRef(getTarget(location.pathname));
+  const visible = isVisibleRoute(location.pathname);
+  const visibleRef = useRef(visible);
+  const hiddenAtRef = useRef(visible ? null : -Infinity);
 
   useEffect(() => {
-    targetRef.current = getTarget(location.pathname);
-  }, [location]);
+    visibleRef.current = visible;
+    if (visible) hiddenAtRef.current = null;
+    else if (hiddenAtRef.current === null) hiddenAtRef.current = performance.now();
+  }, [visible]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -155,14 +155,16 @@ function BackgroundModel() {
     let disposed = false;
     let rafId = null;
     let group = null;
-    // Use the current route's target, not DEFAULT_TARGET — the effect
-    // above (declared earlier, so it runs first) has already set
-    // targetRef to match location by the time this runs. Using
-    // DEFAULT_TARGET unconditionally here meant a direct load of
-    // /approach or /contact spawned the model at Home's spot first and
-    // only then animated to the right one.
-    const currentPos = targetToWorld(camera, targetRef.current);
-    let currentScale = targetRef.current.scale;
+    const currentPos = targetToWorld(camera, CONTACT_TARGET);
+    const currentScale = CONTACT_TARGET.scale;
+
+    // Cursor position normalized to -1..1 on each axis (0 = centre).
+    const pointer = { x: 0, y: 0 };
+    const handlePointerMove = (ev) => {
+      pointer.x = (ev.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = (ev.clientY / window.innerHeight) * 2 - 1;
+    };
+    window.addEventListener('pointermove', handlePointerMove);
 
     const loader = new GLTFLoader();
     loader.setDRACOLoader(dracoLoader);
@@ -207,33 +209,26 @@ function BackgroundModel() {
       keyLight.color.lerp(targetKeyColor, themeLerp);
       renderer.toneMappingExposure += (targetExposure - renderer.toneMappingExposure) * themeLerp;
 
-      if (group) {
-        const facingCamera = targetRef.current.spin === false;
+      // Hidden (non-Contact route) and already faded out: skip the
+      // render entirely rather than drawing an invisible canvas.
+      const hiddenAt = hiddenAtRef.current;
+      if (!visibleRef.current && hiddenAt !== null && performance.now() - hiddenAt > FADE_MS) return;
 
+      if (group) {
+        // Tilt toward the cursor: yaw follows x, pitch follows y. Eased so
+        // it drifts after the pointer rather than snapping to it. Skipped
+        // under reduced motion — the model just faces the camera.
         if (!reduceMotion) {
-          if (facingCamera) {
-            // Ease down to a stop facing the camera (rotation 0) rather
-            // than snapping — decays fast when there's a lot of spin
-            // still built up, and settles cleanly once close to 0.
-            const rotLerp = 1 - Math.pow(0.001, delta);
-            group.rotation.y += (0 - group.rotation.y) * rotLerp;
-            group.rotation.x += (0 - group.rotation.x) * rotLerp;
-          } else {
-            group.rotation.y += delta * 0.3;
-            group.rotation.x = Math.sin(clock.elapsedTime * 0.15) * 0.08;
-          }
+          const rotLerp = 1 - Math.pow(0.02, delta);
+          group.rotation.y += (pointer.x * MAX_TILT_Y - group.rotation.y) * rotLerp;
+          group.rotation.x += (pointer.y * MAX_TILT_X - group.rotation.x) * rotLerp;
         }
 
-        const targetPos = targetToWorld(camera, targetRef.current);
-        const lerpFactor = reduceMotion ? 1 : 1 - Math.pow(0.0008, delta);
-        currentPos.lerp(targetPos, lerpFactor);
-        currentScale += (targetRef.current.scale - currentScale) * lerpFactor;
+        currentPos.copy(targetToWorld(camera, CONTACT_TARGET));
         group.position.copy(currentPos);
-        group.scale.setScalar(currentScale);
 
         // Keep the shadow-catcher directly under the model's feet, and
-        // the key light's shadow camera aimed at the same spot, as it
-        // drifts/rescales between routes.
+        // the key light's shadow camera aimed at the same spot.
         ground.position.set(currentPos.x, currentPos.y + groundOffsetY * currentScale, currentPos.z);
         keyLight.target.position.copy(group.position);
       }
@@ -253,6 +248,7 @@ function BackgroundModel() {
       disposed = true;
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('pointermove', handlePointerMove);
       unsubscribeTheme();
       scene.traverse((obj) => {
         if (obj.geometry) obj.geometry.dispose();
@@ -266,7 +262,13 @@ function BackgroundModel() {
     };
   }, []);
 
-  return <canvas ref={canvasRef} className="background-model" aria-hidden="true" />;
+  return (
+    <canvas
+      ref={canvasRef}
+      className={`background-model${visible ? '' : ' background-model--hidden'}`}
+      aria-hidden="true"
+    />
+  );
 }
 
 export default BackgroundModel;

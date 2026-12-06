@@ -11,6 +11,14 @@
      paints on top of this canvas. That's what keeps the model behind
      text everywhere except the one deliberate exception below. */
   pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.6s ease;
+}
+
+/* Only shown on Contact; kept mounted elsewhere so the model is already
+   loaded by the time the user gets there. */
+.background-model--hidden {
+  opacity: 0;
 }
 
 @media (max-width: 999px) {
