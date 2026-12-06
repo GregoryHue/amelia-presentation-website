@@ -1,0 +1,18 @@
+.approach {
+  padding-top: 70px;
+  padding-bottom: 10vh;
+}
+
+@media (min-width: 720px) {
+  .approach {
+    padding-top: 100px;
+  }
+}
+
+.approach__title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(1.8rem, 3.4vw, 2.6rem);
+  margin: 16px 0 0;
+  color: var(--text);
+}

@@ -25,3 +25,5 @@ src/assets/*.obj
 *.njsproj
 *.sln
 *.sw?
+
+map-frames/

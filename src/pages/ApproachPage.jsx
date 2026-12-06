@@ -1,7 +1,7 @@
-import Capabilities from '../components/Capabilities';
+import Approach from '../components/Approach';
 
 function ApproachPage() {
-  return <Capabilities />;
+  return <Approach />;
 }
 
 export default ApproachPage;

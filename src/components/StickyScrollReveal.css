@@ -1,0 +1,80 @@
+.sticky-scroll {
+  --visual-size: min(72vh, 46vw, 560px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 48px;
+}
+
+.sticky-scroll__item {
+  min-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  max-width: 480px;
+}
+
+.sticky-scroll__eyebrow {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+.sticky-scroll__title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: clamp(1.5rem, 2.6vw, 2.1rem);
+  line-height: 1.2;
+  margin: 10px 0 16px;
+  color: var(--text);
+}
+
+.sticky-scroll__description {
+  font-family: 'Lora', serif;
+  font-size: 1.05rem;
+  line-height: 1.7;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+/* Stretches the full height of the grid row so the sticky child has
+   room to travel. */
+.sticky-scroll__visual-track {
+  position: relative;
+}
+
+.sticky-scroll__visual {
+  position: sticky;
+  top: calc(50vh - var(--visual-size) / 2);
+  width: var(--visual-size);
+  height: var(--visual-size);
+  margin: 0 auto;
+}
+
+/* Narrow screens: one column, the visual pinned at the top while the
+   text scrolls beneath it. */
+@media (max-width: 899px) {
+  .sticky-scroll {
+    --visual-size: min(42vh, 80vw);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .sticky-scroll__visual-track {
+    order: -1;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 12px 0 24px;
+    background: linear-gradient(var(--bg) 85%, transparent);
+  }
+
+  .sticky-scroll__visual {
+    position: static;
+  }
+
+  .sticky-scroll__item {
+    min-height: 60vh;
+    max-width: none;
+  }
+}
